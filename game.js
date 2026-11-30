@@ -241,8 +241,16 @@ class UnoMultiplayerApp {
     }
 
     connectWebSocket() {
-        const host = window.location.hostname || 'localhost';
-        const wsUrl = `ws://${host}:8081`;
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        let wsUrl;
+        if (window.location.port === '8080' || !window.location.port) {
+            // Khi chạy trên Cloud hoặc server aiohttp single port
+            wsUrl = `${protocol}//${window.location.host}/ws`;
+        } else {
+            wsUrl = `${protocol}//${window.location.hostname}:8080/ws`;
+        }
+        
+        console.log("Đang kết nối WebSocket tới:", wsUrl);
         this.ws = new WebSocket(wsUrl);
 
         this.ws.onmessage = (event) => {

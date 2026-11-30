@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UNO!™ Online - Phòng 4 Người Chơi (Voice & Chat)</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700;900&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div id="game-app">
+        <!-- Top Navigation Bar -->
+        <header class="fb-topbar">
+            <div class="topbar-left">
+                <!-- Nút bật/tắt Mic -->
+                <button class="icon-circle-btn btn-mic-toggle" id="btn-mic-toggle" title="Bật/Tắt Microphone">
+                    <i class="fa-solid fa-microphone-slash"></i>
+                </button>
+                <button class="icon-circle-btn" id="btn-sound-toggle" title="Âm thanh game">
+                    <i class="fa-solid fa-volume-high"></i>
+                </button>
+                <div class="currency-tag coin-tag">
+                    <img src="https://api.iconify.design/noto:coin.svg" alt="Coins">
+                    <span id="player-coins">2,500</span>
+                </div>
+            </div>
+            <div class="topbar-center">
+                <div class="uno-brand-logo">UNO<span>!</span></div>
+            </div>
+            <div class="topbar-right">
+                <button class="icon-circle-btn" id="btn-toggle-chat" title="Mở hộp chat">
+                    <i class="fa-solid fa-comment-dots"></i>
+                    <span class="chat-badge-dot" id="chat-badge-dot"></span>
+                </button>
+                <button class="icon-circle-btn" id="btn-quick-rules" title="Luật chơi"><i class="fa-solid fa-circle-question"></i></button>
+                <button class="icon-circle-btn" id="btn-leave-room" title="Rời phòng"><i class="fa-solid fa-arrow-right-from-bracket"></i></button>
+            </div>
+        </header>
+
+        <!-- Main Game Table Arena -->
+        <main class="uno-arena">
+            <div class="arena-felt">
+                <!-- Slot Top (Đối thủ phía Bắc) -->
+                <div class="player-slot slot-top" id="slot-2">
+                    <div class="player-hud">
+                        <div class="avatar-box">
+                            <img class="avatar-img" id="avatar-img-2" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mia" alt="Player 2">
+                            <div class="turn-timer-ring"></div>
+                            <div class="mic-status-tag" id="mic-status-2"><i class="fa-solid fa-microphone-slash"></i></div>
+                        </div>
+                        <div class="meta-box">
+                            <span class="player-name" id="name-2">Đang đợi...</span>
+                            <div class="card-count-pill"><i class="fa-solid fa-clone"></i> <span id="count-2">0</span></div>
+                        </div>
+                        <div class="uno-alert-bubble" id="uno-bubble-2">UNO!</div>
+                        <button class="btn-catch-uno" id="catch-btn-2">BẮT UNO!</button>
+                    </div>
+                    <div class="hand bot-hand-top" id="hand-2"></div>
+                </div>
+
+                <!-- Slot Left (Đối thủ phía Tây) -->
+                <div class="player-slot slot-left" id="slot-1">
+                    <div class="player-hud">
+                        <div class="avatar-box">
+                            <img class="avatar-img" id="avatar-img-1" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Alex" alt="Player 1">
+                            <div class="turn-timer-ring"></div>
+                            <div class="mic-status-tag" id="mic-status-1"><i class="fa-solid fa-microphone-slash"></i></div>
+                        </div>
+                        <div class="meta-box">
+                            <span class="player-name" id="name-1">Đang đợi...</span>
+                            <div class="card-count-pill"><i class="fa-solid fa-clone"></i> <span id="count-1">0</span></div>
+                        </div>
+                        <div class="uno-alert-bubble" id="uno-bubble-1">UNO!</div>
+                        <button class="btn-catch-uno" id="catch-btn-1">BẮT UNO!</button>
+                    </div>
+                    <div class="hand bot-hand-side bot-hand-left" id="hand-1"></div>
+                </div>
+
+                <!-- Slot Right (Đối thủ phía Đông) -->
+                <div class="player-slot slot-right" id="slot-3">
+                    <div class="player-hud">
+                        <div class="avatar-box">
+                            <img class="avatar-img" id="avatar-img-3" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Sam" alt="Player 3">
+                            <div class="turn-timer-ring"></div>
+                            <div class="mic-status-tag" id="mic-status-3"><i class="fa-solid fa-microphone-slash"></i></div>
+                        </div>
+                        <div class="meta-box">
+                            <span class="player-name" id="name-3">Đang đợi...</span>
+                            <div class="card-count-pill"><i class="fa-solid fa-clone"></i> <span id="count-3">0</span></div>
+                        </div>
+                        <div class="uno-alert-bubble" id="uno-bubble-3">UNO!</div>
+                        <button class="btn-catch-uno" id="catch-btn-3">BẮT UNO!</button>
+                    </div>
+                    <div class="hand bot-hand-side bot-hand-right" id="hand-3"></div>
+                </div>
+
+                <!-- Center Table -->
+                <div class="center-board">
+                    <div class="rotation-ring clockwise" id="rotation-ring">
+                        <div class="rot-arrow arrow-1"><i class="fa-solid fa-angle-right"></i></div>
+                        <div class="rot-arrow arrow-2"><i class="fa-solid fa-angle-right"></i></div>
+                        <div class="rot-arrow arrow-3"><i class="fa-solid fa-angle-right"></i></div>
+                        <div class="rot-arrow arrow-4"><i class="fa-solid fa-angle-right"></i></div>
+                    </div>
+
+                    <div class="active-color-aura" id="active-color-aura"></div>
+
+                    <div class="center-cards-layout">
+                        <div class="deck-container" id="draw-deck" title="Nhấn để rút bài">
+                            <div class="card-stack-effect"></div>
+                            <div class="card-stack-effect-2"></div>
+                            <div class="uno-card deck-card">
+                                <div class="card-center-oval">
+                                    <div class="uno-deck-logo">UNO</div>
+                                </div>
+                                <div class="deck-badge" id="deck-counter">0</div>
+                            </div>
+                        </div>
+
+                        <div class="discard-container" id="discard-deck"></div>
+                    </div>
+
+                    <div class="current-color-pill" id="current-color-pill">
+                        <span>Màu:</span> <strong id="color-name-text">Đỏ</strong>
+                    </div>
+
+                    <div class="turn-announcer" id="turn-announcer">Đang chờ phòng...</div>
+                </div>
+
+                <div class="room-code-tag" id="room-code-tag">Phòng: <strong id="lbl-room-code">----</strong></div>
+                <div class="event-banner" id="event-banner">Chào mừng đến với UNO!</div>
+
+                <!-- Live In-Game Chat Floating Panel -->
+                <div class="chat-floating-panel" id="chat-floating-panel">
+                    <div class="chat-header">
+                        <span><i class="fa-solid fa-comments"></i> Trò Chuyện Phòng</span>
+                        <button class="btn-close-chat" id="btn-close-chat">&times;</button>
+                    </div>
+                    <div class="chat-messages-box" id="chat-messages-box">
+                        <div class="chat-msg system">Phòng đã kết nối. Hãy chào mọi người!</div>
+                    </div>
+                    <div class="chat-input-bar">
+                        <input type="text" id="input-chat-text" placeholder="Nhập tin nhắn..." maxlength="60">
+                        <button id="btn-send-chat" title="Gửi"><i class="fa-solid fa-paper-plane"></i></button>
+                    </div>
+                </div>
+
+                <!-- Emotes -->
+                <div class="quick-emotes">
+                    <button class="btn-emote" data-emo="🔥">🔥</button>
+                    <button class="btn-emote" data-emo="😎">😎</button>
+                    <button class="btn-emote" data-emo="😭">😭</button>
+                    <button class="btn-emote" data-emo="🎉">🎉</button>
+                </div>
+            </div>
+
+            <!-- Bottom Slot (Bạn) -->
+            <div class="player-slot slot-bottom" id="slot-0">
+                <div class="bottom-hud-row">
+                    <div class="player-hud human-hud">
+                        <div class="avatar-box">
+                            <img class="avatar-img" id="avatar-img-0" src="https://api.dicebear.com/7.x/avataaars/svg?seed=You" alt="You">
+                            <div class="turn-timer-ring"></div>
+                            <div class="mic-status-tag" id="mic-status-0"><i class="fa-solid fa-microphone-slash"></i></div>
+                        </div>
+                        <div class="meta-box">
+                            <span class="player-name" id="name-0">Bạn</span>
+                            <div class="card-count-pill"><i class="fa-solid fa-clone"></i> <span id="count-0">0</span></div>
+                        </div>
+                    </div>
+
+                    <div class="action-buttons-group">
+                        <button id="btn-draw" class="action-bubble-btn btn-draw-bubble" title="Rút bài">
+                            <i class="fa-solid fa-hand"></i>
+                            <span>RÚT</span>
+                        </button>
+                        <button id="btn-pass" class="action-bubble-btn btn-pass-bubble" disabled title="Bỏ lượt">
+                            <i class="fa-solid fa-forward-step"></i>
+                            <span>BỎ QUA</span>
+                        </button>
+                    </div>
+
+                    <div class="uno-button-wrapper">
+                        <button class="big-uno-shout-btn" id="btn-shout-uno">
+                            <span class="uno-text">UNO!</span>
+                        </button>
+                        <div class="uno-bubble-fx" id="uno-bubble-0">UNO!</div>
+                    </div>
+                </div>
+
+                <div class="human-hand-wrapper">
+                    <div class="hand human-hand" id="hand-0"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- LOBBY MODAL -->
+        <div class="modal-overlay show" id="lobby-modal">
+            <div class="fb-modal-box lobby-box">
+                <div class="uno-brand-logo lobby-logo">UNO<span>!</span> ONLINE</div>
+                <p class="lobby-subtitle">Chơi cùng 3 người bạn qua mạng (Voice & Chat trực tiếp)</p>
+                
+                <div class="lobby-form">
+                    <label>Tên hiển thị của bạn:</label>
+                    <input type="text" id="input-player-name" placeholder="Nhập tên bạn..." maxlength="15">
+
+                    <div class="lobby-actions">
+                        <button class="btn-lobby btn-create-room" id="btn-create-room">
+                            <i class="fa-solid fa-plus"></i> TẠO PHÒNG MỚI (4 NGƯỜI)
+                        </button>
+                        <div class="or-separator">HOẶC</div>
+                        <div class="join-room-box">
+                            <input type="text" id="input-room-code" placeholder="Nhập mã phòng (4 số)..." maxlength="6">
+                            <button class="btn-lobby btn-join-room" id="btn-join-room">
+                                <i class="fa-solid fa-right-to-bracket"></i> VÀO PHÒNG
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- WAITING ROOM -->
+        <div class="modal-overlay" id="waiting-modal">
+            <div class="fb-modal-box waiting-box">
+                <h2>PHÒNG CHỜ THI ĐẤU</h2>
+                <div class="room-share-badge">
+                    Mã phòng: <span id="wait-room-code">----</span>
+                </div>
+                <p class="share-hint">Gửi mã này hoặc link cho 3 người bạn của bạn để vào phòng!</p>
+                
+                <div class="waiting-player-list" id="waiting-player-list"></div>
+
+                <button class="btn-play-again" id="btn-host-start" style="display: none; width: 100%; margin-top: 15px;">
+                    <i class="fa-solid fa-play"></i> BẮT ĐẦU VÁN ĐẤU
+                </button>
+                <div class="waiting-notice" id="waiting-notice">Đang chờ chủ phòng bắt đầu...</div>
+            </div>
+        </div>
+
+        <!-- Color Wheel Modal -->
+        <div class="modal-overlay" id="color-wheel-modal">
+            <div class="color-wheel-container">
+                <h3 class="wheel-title">CHỌN MÀU</h3>
+                <div class="color-wheel">
+                    <div class="wheel-quarter quarter-red" data-color="red" title="Đỏ"><i class="fa-solid fa-fire"></i></div>
+                    <div class="wheel-quarter quarter-blue" data-color="blue" title="Xanh dương"><i class="fa-solid fa-droplet"></i></div>
+                    <div class="wheel-quarter quarter-green" data-color="green" title="Xanh lá"><i class="fa-solid fa-leaf"></i></div>
+                    <div class="wheel-quarter quarter-yellow" data-color="yellow" title="Vàng"><i class="fa-solid fa-bolt"></i></div>
+                    <div class="wheel-center-circle"><span>UNO</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rules Modal -->
+        <div class="modal-overlay" id="rules-modal">
+            <div class="fb-modal-box">
+                <div class="modal-header">
+                    <h2>Luật Chơi UNO!™ Online 4 Người</h2>
+                    <button class="btn-close-modal" id="btn-close-rules">&times;</button>
+                </div>
+                <div class="modal-body rules-content">
+                    <div class="rule-item">
+                        <span class="rule-icon red">🎙️</span>
+                        <div><strong>Microphone:</strong> Nhấn biểu tượng Micro ở góc trên bên trái để bật/tắt tiếng và nói chuyện trực tiếp với 3 người bạn.</div>
+                    </div>
+                    <div class="rule-item">
+                        <span class="rule-icon yellow">💬</span>
+                        <div><strong>Hộp Chat:</strong> Nhấn biểu tượng tin nhắn để gửi tin nhắn văn bản tức thì.</div>
+                    </div>
+                    <div class="rule-item">
+                        <span class="rule-icon blue">🔴</span>
+                        <div><strong>Hô UNO:</strong> Khi còn 1 lá bài mà quên hô, đối thủ bấm <strong>"BẮT UNO!"</strong> để phạt bạn rút 2 lá!</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Victory Modal -->
+        <div class="modal-overlay" id="gameover-modal">
+            <div class="fb-modal-box victory-box">
+                <div class="trophy-bounce" id="gameover-trophy">🏆</div>
+                <h2 class="victory-title" id="gameover-title">Chiến Thắng!</h2>
+                <p class="victory-desc" id="gameover-desc">Người chiến thắng ván bài</p>
+                <button class="btn-play-again" id="btn-back-lobby">VỀ SẢNH CHỜ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- WebRTC Audio Elements Container -->
+    <div id="audio-streams-container" style="display:none;"></div>
+
+    <script src="game.js"></script>
+</body>
+</html>

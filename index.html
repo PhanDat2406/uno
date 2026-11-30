@@ -15,15 +15,21 @@
         <!-- Top Navigation Bar -->
         <header class="fb-topbar">
             <div class="topbar-left">
-                <!-- Nút bật/tắt Mic -->
-                <button class="icon-circle-btn btn-mic-toggle" id="btn-mic-toggle" title="Bật/Tắt Microphone">
-                    <i class="fa-solid fa-microphone-slash"></i>
-                </button>
-                <button class="icon-circle-btn" id="btn-sound-toggle" title="Âm thanh game">
+                <div class="topbar-comm-group" id="topbar-comm-left">
+                    <!-- Nút bật/tắt Mic -->
+                    <button class="icon-circle-btn btn-mic-toggle" id="btn-mic-toggle" title="Bật/Tắt Microphone (Nói)">
+                        <i class="fa-solid fa-microphone-slash"></i>
+                    </button>
+                    <!-- Nút bật/tắt Loa nghe giọng bạn bè -->
+                    <button class="icon-circle-btn btn-speaker-toggle active-speaker" id="btn-speaker-toggle" title="Bật/Tắt Loa (Nghe bạn bè)">
+                        <i class="fa-solid fa-headphones"></i>
+                    </button>
+                </div>
+                <button class="icon-circle-btn" id="btn-sound-toggle" title="Âm thanh hiệu ứng lá bài">
                     <i class="fa-solid fa-volume-high"></i>
                 </button>
                 <div class="currency-tag coin-tag">
-                    <img src="https://api.iconify.design/noto:coin.svg" alt="Coins">
+                    <i class="fa-solid fa-coins" style="color:#ffdb4d; font-size:15px;"></i>
                     <span id="player-coins">2,500</span>
                 </div>
             </div>
@@ -31,10 +37,12 @@
                 <div class="uno-brand-logo">UNO<span>!</span></div>
             </div>
             <div class="topbar-right">
-                <button class="icon-circle-btn" id="btn-toggle-chat" title="Mở hộp chat">
-                    <i class="fa-solid fa-comment-dots"></i>
-                    <span class="chat-badge-dot" id="chat-badge-dot"></span>
-                </button>
+                <div class="topbar-comm-group" id="topbar-comm-right">
+                    <button class="icon-circle-btn" id="btn-toggle-chat" title="Mở hộp chat">
+                        <i class="fa-solid fa-comment-dots"></i>
+                        <span class="chat-badge-dot" id="chat-badge-dot"></span>
+                    </button>
+                </div>
                 <button class="icon-circle-btn" id="btn-quick-rules" title="Luật chơi"><i class="fa-solid fa-circle-question"></i></button>
                 <button class="icon-circle-btn" id="btn-leave-room" title="Rời phòng"><i class="fa-solid fa-arrow-right-from-bracket"></i></button>
             </div>
@@ -46,9 +54,11 @@
                 <!-- Slot Top (Đối thủ phía Bắc) -->
                 <div class="player-slot slot-top" id="slot-2">
                     <div class="player-hud">
+                        <div class="player-chat-bubble" id="chat-bubble-2"></div>
                         <div class="avatar-box">
                             <img class="avatar-img" id="avatar-img-2" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Mia" alt="Player 2">
                             <div class="turn-timer-ring"></div>
+                            <div class="voice-wave-ring"></div>
                             <div class="mic-status-tag" id="mic-status-2"><i class="fa-solid fa-microphone-slash"></i></div>
                         </div>
                         <div class="meta-box">
@@ -64,9 +74,11 @@
                 <!-- Slot Left (Đối thủ phía Tây) -->
                 <div class="player-slot slot-left" id="slot-1">
                     <div class="player-hud">
+                        <div class="player-chat-bubble" id="chat-bubble-1"></div>
                         <div class="avatar-box">
                             <img class="avatar-img" id="avatar-img-1" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Alex" alt="Player 1">
                             <div class="turn-timer-ring"></div>
+                            <div class="voice-wave-ring"></div>
                             <div class="mic-status-tag" id="mic-status-1"><i class="fa-solid fa-microphone-slash"></i></div>
                         </div>
                         <div class="meta-box">
@@ -82,9 +94,11 @@
                 <!-- Slot Right (Đối thủ phía Đông) -->
                 <div class="player-slot slot-right" id="slot-3">
                     <div class="player-hud">
+                        <div class="player-chat-bubble" id="chat-bubble-3"></div>
                         <div class="avatar-box">
                             <img class="avatar-img" id="avatar-img-3" src="https://api.dicebear.com/7.x/avataaars/svg?seed=Sam" alt="Player 3">
                             <div class="turn-timer-ring"></div>
+                            <div class="voice-wave-ring"></div>
                             <div class="mic-status-tag" id="mic-status-3"><i class="fa-solid fa-microphone-slash"></i></div>
                         </div>
                         <div class="meta-box">
@@ -160,16 +174,21 @@
             <!-- Bottom Slot (Bạn) -->
             <div class="player-slot slot-bottom" id="slot-0">
                 <div class="bottom-hud-row">
-                    <div class="player-hud human-hud">
-                        <div class="avatar-box">
-                            <img class="avatar-img" id="avatar-img-0" src="https://api.dicebear.com/7.x/avataaars/svg?seed=You" alt="You">
-                            <div class="turn-timer-ring"></div>
-                            <div class="mic-status-tag" id="mic-status-0"><i class="fa-solid fa-microphone-slash"></i></div>
+                    <div class="human-profile-col" id="human-profile-col">
+                        <div class="player-hud human-hud">
+                            <div class="player-chat-bubble" id="chat-bubble-0"></div>
+                            <div class="avatar-box">
+                                <img class="avatar-img" id="avatar-img-0" src="https://api.dicebear.com/7.x/avataaars/svg?seed=You" alt="You">
+                                <div class="turn-timer-ring"></div>
+                                <div class="voice-wave-ring"></div>
+                                <div class="mic-status-tag" id="mic-status-0"><i class="fa-solid fa-microphone-slash"></i></div>
+                            </div>
+                            <div class="meta-box">
+                                <span class="player-name" id="name-0">Bạn</span>
+                                <div class="card-count-pill"><i class="fa-solid fa-clone"></i> <span id="count-0">0</span></div>
+                            </div>
                         </div>
-                        <div class="meta-box">
-                            <span class="player-name" id="name-0">Bạn</span>
-                            <div class="card-count-pill"><i class="fa-solid fa-clone"></i> <span id="count-0">0</span></div>
-                        </div>
+                        <div class="human-comm-dock" id="human-comm-dock"></div>
                     </div>
 
                     <div class="action-buttons-group">
@@ -265,11 +284,11 @@
                 <div class="modal-body rules-content">
                     <div class="rule-item">
                         <span class="rule-icon red">🎙️</span>
-                        <div><strong>Microphone:</strong> Nhấn biểu tượng Micro ở góc trên bên trái để bật/tắt tiếng và nói chuyện trực tiếp với 3 người bạn.</div>
+                        <div><strong>Mic &amp; Loa:</strong> Nhấn biểu tượng Micro (🎙️) để nói và Tai nghe (🎧) để bật/tắt loa nghe bạn bè trực tiếp.</div>
                     </div>
                     <div class="rule-item">
                         <span class="rule-icon yellow">💬</span>
-                        <div><strong>Hộp Chat:</strong> Nhấn biểu tượng tin nhắn để gửi tin nhắn văn bản tức thì.</div>
+                        <div><strong>Hộp Chat:</strong> Nhấn biểu tượng tin nhắn để chat; tin nhắn mới nhất sẽ hiển thị ngay trên đầu bạn!</div>
                     </div>
                     <div class="rule-item">
                         <span class="rule-icon blue">🔴</span>
@@ -279,19 +298,27 @@
             </div>
         </div>
 
+        <!-- Audio Autoplay Unlock Prompt -->
+        <button id="audio-unlock-banner" class="audio-unlock-banner" style="display:none;">
+            <i class="fa-solid fa-volume-high"></i> Nhấn vào đây để mở Loa nghe bạn bè nói!
+        </button>
+
         <!-- Victory Modal -->
         <div class="modal-overlay" id="gameover-modal">
             <div class="fb-modal-box victory-box">
                 <div class="trophy-bounce" id="gameover-trophy">🏆</div>
                 <h2 class="victory-title" id="gameover-title">Chiến Thắng!</h2>
                 <p class="victory-desc" id="gameover-desc">Người chiến thắng ván bài</p>
-                <button class="btn-play-again" id="btn-back-lobby">VỀ SẢNH CHỜ</button>
+                <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+                    <button class="btn-play-again" id="btn-rematch" style="display:none;">CHƠI VÁN MỚI</button>
+                    <button class="btn-play-again" id="btn-back-lobby" style="background: linear-gradient(180deg, #475569 0%, #334155 100%);">VỀ SẢNH CHỜ</button>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- WebRTC Audio Elements Container -->
-    <div id="audio-streams-container" style="display:none;"></div>
+    <!-- WebRTC Audio Elements Container (không dùng display:none để Mobile/Safari luôn phát tiếng chuẩn) -->
+    <div id="audio-streams-container" style="position:absolute; width:0; height:0; overflow:hidden; opacity:0; pointer-events:none;"></div>
 
     <script src="game.js"></script>
 </body>

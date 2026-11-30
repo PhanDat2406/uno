@@ -163,7 +163,7 @@ async def broadcast_room(room, message_dict=None, exclude_ws=None):
             pass
 
 async def websocket_handler(request):
-    ws = web.WebSocketResponse()
+    ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
 
     current_room = None
@@ -205,6 +205,14 @@ async def websocket_handler(request):
                                 await broadcast_room(current_room)
                             else:
                                 await ws.send_str(json.dumps({'type': 'error', 'msg': 'Cần ít nhất 2 người để bắt đầu!'}))
+
+                elif action == 'restart_game':
+                    if current_room and current_room.players and current_room.players[0]['ws'] == ws:
+                        if len(current_room.players) >= 2:
+                            current_room.start_game()
+                            await broadcast_room(current_room)
+                        else:
+                            await ws.send_str(json.dumps({'type': 'error', 'msg': 'Cần ít nhất 2 người để chơi ván mới!'}))
 
                 elif action == 'play_card':
                     if current_room and current_room.game_started and not current_room.winner:
@@ -316,6 +324,7 @@ async def websocket_handler(request):
                             sender_name = p['name'] if p else "Ẩn danh"
                             await broadcast_room(current_room, {
                                 'type': 'chat',
+                                'sender_id': player_id,
                                 'sender': sender_name,
                                 'text': msg_text
                             })

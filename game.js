@@ -1,7 +1,8 @@
 /**
  * UNO!™ Multiplayer Client
- * - WebRTC Audio Mesh Network giữa 4 người chơi (Peer-to-Peer Voice Chat).
- * - Room Text Chat thời gian thực.
+ * - WebRTC Audio Mesh (Perfect Negotiation) cho Loa & Mic chuẩn 2 chiều giữa 4 người chơi.
+ * - VAD (Voice Activity Detection) phát hiện người đang nói để hiển thị sóng âm quanh avatar.
+ * - Room Text Chat + Bong bóng đoạn chat mới nhất hiển thị ngay trên đầu người chơi.
  * - Đồng bộ bài UNO thời gian thực qua WebSocket.
  */
 
@@ -14,6 +15,9 @@ class SoundFX {
         if (!this.ctx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
         }
     }
     playCard() {
@@ -115,12 +119,23 @@ class UnoMultiplayerApp {
         // Voice WebRTC state
         this.localStream = null;
         this.isMicOn = false;
-        this.peerConnections = {}; // target_id -> RTCPeerConnection
+        this.isSpeakerOn = true;
+        this.peerConnections = {}; // target_id -> { id, pc, polite, makingOffer, ignoreOffer, isSettingRemoteAnswerPending, iceQueue, audioSender }
+        this.vadCtx = null;
+        this.vadTrackers = {}; // peer_id -> { interval, source, analyser }
+        this.speakingPeers = {}; // peer_id -> boolean
+        this.chatBubbleTimers = {}; // slotIdx -> timeoutId
+        this.lastWinnerShown = null;
+
         this.rtcConfig = {
             iceServers: [
                 { urls: 'stun:stun.l.google.com:19302' },
-                { urls: 'stun:stun1.l.google.com:19302' }
-            ]
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' },
+                { urls: 'stun:stun3.l.google.com:19302' },
+                { urls: 'stun:stun.cloudflare.com:3478' }
+            ],
+            iceCandidatePoolSize: 4
         };
 
         this.initDom();
@@ -163,6 +178,7 @@ class UnoMultiplayerApp {
         // Modals
         this.colorWheelModal = document.getElementById('color-wheel-modal');
         this.gameoverModal = document.getElementById('gameover-modal');
+        this.btnRematch = document.getElementById('btn-rematch');
         this.btnBackLobby = document.getElementById('btn-back-lobby');
         this.rulesModal = document.getElementById('rules-modal');
         this.btnQuickRules = document.getElementById('btn-quick-rules');
@@ -172,6 +188,8 @@ class UnoMultiplayerApp {
 
         // Voice & Chat UI
         this.btnMicToggle = document.getElementById('btn-mic-toggle');
+        this.btnSpeakerToggle = document.getElementById('btn-speaker-toggle');
+        this.audioUnlockBanner = document.getElementById('audio-unlock-banner');
         this.btnToggleChat = document.getElementById('btn-toggle-chat');
         this.chatBadgeDot = document.getElementById('chat-badge-dot');
         this.chatFloatingPanel = document.getElementById('chat-floating-panel');
@@ -180,15 +198,31 @@ class UnoMultiplayerApp {
         this.inputChatText = document.getElementById('input-chat-text');
         this.btnSendChat = document.getElementById('btn-send-chat');
         this.audioStreamsContainer = document.getElementById('audio-streams-container');
+        this.topbarCommLeft = document.getElementById('topbar-comm-left');
+        this.topbarCommRight = document.getElementById('topbar-comm-right');
+        this.humanCommDock = document.getElementById('human-comm-dock');
+
+        this.syncCommButtonsPlacement();
+        window.addEventListener('resize', () => this.syncCommButtonsPlacement());
 
         // Bind events
-        this.btnCreateRoom.addEventListener('click', () => this.createRoom());
-        this.btnJoinRoom.addEventListener('click', () => this.joinRoom());
-        this.btnHostStart.addEventListener('click', () => this.startGame());
+        this.btnCreateRoom.addEventListener('click', () => {
+            this.unlockAudioOutput();
+            this.createRoom();
+        });
+        this.btnJoinRoom.addEventListener('click', () => {
+            this.unlockAudioOutput();
+            this.joinRoom();
+        });
+        this.btnHostStart.addEventListener('click', () => {
+            this.unlockAudioOutput();
+            this.startGame();
+        });
         this.btnDraw.addEventListener('click', () => this.sendDraw());
         this.drawDeck.addEventListener('click', () => this.sendDraw());
         this.btnPass.addEventListener('click', () => this.sendPass());
         this.btnShoutUno.addEventListener('click', () => this.sendUnoShout());
+        this.btnRematch.addEventListener('click', () => this.restartGame());
         this.btnBackLobby.addEventListener('click', () => location.reload());
         this.btnLeaveRoom.addEventListener('click', () => location.reload());
 
@@ -196,18 +230,23 @@ class UnoMultiplayerApp {
         this.btnCloseRules.addEventListener('click', () => this.rulesModal.classList.remove('show'));
         this.btnSoundToggle.addEventListener('click', () => {
             this.sfx.enabled = !this.sfx.enabled;
-            this.btnSoundToggle.innerHTML = this.sfx.enabled ? 
-                '<i class="fa-solid fa-volume-high"></i>' : 
-                '<i class="fa-solid fa-volume-xmark"></i>';
+            this.btnSoundToggle.innerHTML = this.sfx.enabled
+                ? '<i class="fa-solid fa-volume-high"></i>'
+                : '<i class="fa-solid fa-volume-xmark"></i>';
         });
 
-        // Bật/tắt Mic
+        // Bật/tắt Mic & Loa
         this.btnMicToggle.addEventListener('click', () => this.toggleMicrophone());
+        this.btnSpeakerToggle.addEventListener('click', () => this.toggleSpeaker());
+        this.audioUnlockBanner.addEventListener('click', () => this.unlockAudioOutput());
 
         // Mở/đóng Chat
         this.btnToggleChat.addEventListener('click', () => {
             this.chatFloatingPanel.classList.toggle('open');
             this.chatBadgeDot.style.display = 'none';
+            if (this.chatFloatingPanel.classList.contains('open')) {
+                setTimeout(() => this.inputChatText.focus(), 50);
+            }
         });
         this.btnCloseChat.addEventListener('click', () => {
             this.chatFloatingPanel.classList.remove('open');
@@ -240,17 +279,34 @@ class UnoMultiplayerApp {
         });
     }
 
+    syncCommButtonsPlacement() {
+        const isMobile = window.innerWidth <= 820;
+        if (isMobile) {
+            if (this.humanCommDock && this.btnMicToggle.parentElement !== this.humanCommDock) {
+                this.humanCommDock.appendChild(this.btnMicToggle);
+                this.humanCommDock.appendChild(this.btnSpeakerToggle);
+                this.humanCommDock.appendChild(this.btnToggleChat);
+            }
+        } else {
+            if (this.topbarCommLeft && this.btnMicToggle.parentElement !== this.topbarCommLeft) {
+                this.topbarCommLeft.appendChild(this.btnMicToggle);
+                this.topbarCommLeft.appendChild(this.btnSpeakerToggle);
+            }
+            if (this.topbarCommRight && this.btnToggleChat.parentElement !== this.topbarCommRight) {
+                this.topbarCommRight.appendChild(this.btnToggleChat);
+            }
+        }
+    }
+
     connectWebSocket() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         let wsUrl;
         if (window.location.port === '8080' || !window.location.port) {
-            // Khi chạy trên Cloud hoặc server aiohttp single port
             wsUrl = `${protocol}//${window.location.host}/ws`;
         } else {
             wsUrl = `${protocol}//${window.location.hostname}:8080/ws`;
         }
-        
-        console.log("Đang kết nối WebSocket tới:", wsUrl);
+
         this.ws = new WebSocket(wsUrl);
 
         this.ws.onmessage = (event) => {
@@ -265,7 +321,8 @@ class UnoMultiplayerApp {
                 this.sfx.shoutUno();
                 this.triggerBanner(`📢 ${data.name} hô: "UNO!"`);
             } else if (data.type === 'chat') {
-                this.appendChatMessage(data.sender, data.text);
+                this.appendChatMessage(data.sender_id, data.sender, data.text);
+                this.showPlayerChatBubble(data.sender_id, data.sender, data.text);
             } else if (data.type === 'webrtc_signal') {
                 this.handleWebRTCSignal(data.from_id, data.signal);
             } else if (data.type === 'webrtc_peer_left') {
@@ -274,147 +331,428 @@ class UnoMultiplayerApp {
                 alert(data.msg);
             }
         };
+
+        this.ws.onclose = () => {
+            this.triggerBanner("⚠️ Mất kết nối tới máy chủ, đang thử kết nối lại...");
+        };
     }
 
-    // ================= WebRTC Voice Chat Logic =================
+    // ================= Audio Output & Speaker Unlock =================
+    ensureVadContext() {
+        if (!this.vadCtx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) this.vadCtx = new AudioCtx();
+        }
+        if (this.vadCtx && this.vadCtx.state === 'suspended') {
+            this.vadCtx.resume().catch(() => {});
+        }
+        return this.vadCtx;
+    }
+
+    unlockAudioOutput() {
+        this.sfx.init();
+        this.ensureVadContext();
+
+        const audios = this.audioStreamsContainer.querySelectorAll('audio');
+        let anyBlocked = false;
+        const playPromises = [];
+
+        audios.forEach(audioEl => {
+            audioEl.muted = !this.isSpeakerOn;
+            audioEl.volume = 1.0;
+            if (this.isSpeakerOn && audioEl.srcObject) {
+                const p = audioEl.play();
+                if (p && p.catch) {
+                    playPromises.push(p.catch(() => {
+                        anyBlocked = true;
+                    }));
+                }
+            }
+        });
+
+        Promise.all(playPromises).then(() => {
+            this.audioUnlockBanner.style.display = anyBlocked ? 'block' : 'none';
+        });
+    }
+
+    toggleSpeaker() {
+        this.isSpeakerOn = !this.isSpeakerOn;
+        if (this.isSpeakerOn) {
+            this.btnSpeakerToggle.classList.add('active-speaker');
+            this.btnSpeakerToggle.classList.remove('muted-speaker');
+            this.btnSpeakerToggle.innerHTML = '<i class="fa-solid fa-headphones"></i>';
+            this.btnSpeakerToggle.title = 'Loa đang bật (Nhấn để tắt)';
+            this.triggerBanner("🔊 Đã bật Loa nghe bạn bè!");
+            this.unlockAudioOutput();
+        } else {
+            this.btnSpeakerToggle.classList.remove('active-speaker');
+            this.btnSpeakerToggle.classList.add('muted-speaker');
+            this.btnSpeakerToggle.innerHTML = '<i class="fa-solid fa-volume-xmark"></i>';
+            this.btnSpeakerToggle.title = 'Loa đang tắt (Nhấn để bật)';
+            this.triggerBanner("🔇 Đã tắt Loa (không nghe tiếng người khác).");
+            this.audioStreamsContainer.querySelectorAll('audio').forEach(a => {
+                a.muted = true;
+            });
+            this.audioUnlockBanner.style.display = 'none';
+        }
+    }
+
+    // ================= WebRTC Voice Chat (Perfect Negotiation) =================
     async toggleMicrophone() {
+        this.unlockAudioOutput();
+
         if (!this.isMicOn) {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                alert("Trình duyệt không hỗ trợ mở Micro trên kết nối không an toàn! Vui lòng mở game qua link HTTPS (ngrok) hoặc localhost.");
+                return;
+            }
             try {
-                this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                this.localStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true,
+                        channelCount: 1,
+                        sampleRate: 48000
+                    },
+                    video: false
+                });
+
                 this.isMicOn = true;
                 this.btnMicToggle.classList.add('active-mic');
                 this.btnMicToggle.innerHTML = '<i class="fa-solid fa-microphone"></i>';
-                this.triggerBanner("🎙️ Microphone đã bật! Mọi người có thể nghe bạn nói.");
+                this.triggerBanner("🎙️ Micro đã bật! Mọi người có thể nghe rõ giọng bạn.");
 
-                // Gửi cập nhật trạng thái mic cho server
-                this.ws.send(JSON.stringify({ action: 'toggle_mic', mic_on: true }));
+                // Giám sát giọng nói của chính mình để hiện vòng sóng xanh quanh avatar
+                this.setupVoiceActivity(this.myId, this.localStream);
 
-                // Bắt đầu kết nối Voice tới tất cả các bạn trong phòng
-                this.initiateVoiceWithPeers();
+                // Cập nhật trạng thái mic lên server
+                if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                    this.ws.send(JSON.stringify({ action: 'toggle_mic', mic_on: true }));
+                }
+
+                // Gắn audioTrack vào toàn bộ peer connection
+                const audioTrack = this.localStream.getAudioTracks()[0];
+                if (audioTrack) {
+                    for (const targetId of Object.keys(this.peerConnections)) {
+                        const peer = this.peerConnections[targetId];
+                        if (peer.audioSender) {
+                            await peer.audioSender.replaceTrack(audioTrack);
+                        } else {
+                            peer.audioSender = peer.pc.addTrack(audioTrack, this.localStream);
+                        }
+                    }
+                }
             } catch (err) {
                 console.error("Lỗi cấp quyền microphone:", err);
-                alert("Không thể mở Micro! Vui lòng cho phép quyền truy cập Microphone trong trình duyệt của bạn.");
+                alert("Không thể mở Micro! Vui lòng cấp quyền Microphone trong trình duyệt (biểu tượng ổ khóa trên thanh địa chỉ).");
             }
         } else {
-            // Tắt mic
+            this.isMicOn = false;
+            this.stopVoiceActivity(this.myId);
+            this.btnMicToggle.classList.remove('active-mic');
+            this.btnMicToggle.innerHTML = '<i class="fa-solid fa-microphone-slash"></i>';
+            this.triggerBanner("🔇 Micro đã tắt.");
+
+            // Ngừng truyền track trên các peer nhưng giữ nguyên đường kết nối
+            for (const targetId of Object.keys(this.peerConnections)) {
+                const peer = this.peerConnections[targetId];
+                if (peer.audioSender) {
+                    await peer.audioSender.replaceTrack(null).catch(() => {});
+                }
+            }
+
             if (this.localStream) {
                 this.localStream.getTracks().forEach(track => track.stop());
                 this.localStream = null;
             }
-            this.isMicOn = false;
-            this.btnMicToggle.classList.remove('active-mic');
-            this.btnMicToggle.innerHTML = '<i class="fa-solid fa-microphone-slash"></i>';
-            this.triggerBanner("🔇 Microphone đã tắt.");
 
-            this.ws.send(JSON.stringify({ action: 'toggle_mic', mic_on: false }));
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.ws.send(JSON.stringify({ action: 'toggle_mic', mic_on: false }));
+            }
         }
     }
 
-    initiateVoiceWithPeers() {
-        if (!this.gameState || !this.gameState.players) return;
-        this.gameState.players.forEach(p => {
-            if (p.id !== this.myId) {
-                this.createPeerConnection(p.id, true);
+    syncVoicePeers(players) {
+        if (!this.myId || !players) return;
+
+        const activeIds = new Set();
+        players.forEach(p => {
+            if (p.id && p.id !== this.myId) {
+                activeIds.add(p.id);
+                if (!this.peerConnections[p.id]) {
+                    this.createPeerConnection(p.id);
+                }
+            }
+        });
+
+        // Dọn dẹp peer đã thoát
+        Object.keys(this.peerConnections).forEach(peerId => {
+            if (!activeIds.has(peerId)) {
+                this.removePeerConnection(peerId);
             }
         });
     }
 
-    createPeerConnection(targetId, isInitiator = false) {
+    createPeerConnection(targetId) {
         if (this.peerConnections[targetId]) return this.peerConnections[targetId];
 
         const pc = new RTCPeerConnection(this.rtcConfig);
-        this.peerConnections[targetId] = pc;
+        const polite = String(this.myId) < String(targetId);
 
-        // Thêm audio tracks của bản thân vào peer nếu có
-        if (this.localStream) {
-            this.localStream.getAudioTracks().forEach(track => {
-                pc.addTrack(track, this.localStream);
-            });
+        const peer = {
+            id: targetId,
+            pc,
+            polite,
+            makingOffer: false,
+            pendingNegotiation: false,
+            ignoreOffer: false,
+            isSettingRemoteAnswerPending: false,
+            iceQueue: [],
+            audioSender: null
+        };
+        this.peerConnections[targetId] = peer;
+
+        // Nếu mic đang bật sẵn khi tạo peer mới -> thêm track ngay để tự động gửi Offer
+        if (this.isMicOn && this.localStream) {
+            const audioTrack = this.localStream.getAudioTracks()[0];
+            if (audioTrack) {
+                peer.audioSender = pc.addTrack(audioTrack, this.localStream);
+            }
         }
 
-        // Nhận âm thanh từ người bạn
+        // Perfect Negotiation: onnegotiationneeded + pending retry khi signalingState chưa stable
+        pc.onnegotiationneeded = () => this.negotiatePeer(peer);
+
+        pc.onsignalingstatechange = () => {
+            if (pc.signalingState === 'stable' && peer.pendingNegotiation) {
+                this.negotiatePeer(peer);
+            }
+        };
+
+        // Nhận stream âm thanh từ đối thủ và phát ra Loa chuẩn
         pc.ontrack = (event) => {
+            const stream = (event.streams && event.streams[0])
+                ? event.streams[0]
+                : new MediaStream([event.track]);
+
             let audioEl = document.getElementById(`audio-peer-${targetId}`);
             if (!audioEl) {
                 audioEl = document.createElement('audio');
                 audioEl.id = `audio-peer-${targetId}`;
                 audioEl.autoplay = true;
+                audioEl.playsInline = true;
                 this.audioStreamsContainer.appendChild(audioEl);
             }
-            audioEl.srcObject = event.streams[0];
+
+            audioEl.srcObject = stream;
+            audioEl.muted = !this.isSpeakerOn;
+            audioEl.volume = 1.0;
+
+            if (this.isSpeakerOn) {
+                const playPromise = audioEl.play();
+                if (playPromise && playPromise.catch) {
+                    playPromise.catch(() => {
+                        this.audioUnlockBanner.style.display = 'block';
+                    });
+                }
+            }
+
+            // Gắn bộ nhận diện giọng nói cho người bạn này
+            this.setupVoiceActivity(targetId, stream);
         };
 
         // Gửi ICE Candidate
-        pc.onicecandidate = (event) => {
-            if (event.candidate) {
+        pc.onicecandidate = ({ candidate }) => {
+            if (candidate && this.ws && this.ws.readyState === WebSocket.OPEN) {
                 this.ws.send(JSON.stringify({
                     action: 'webrtc_signal',
                     target_id: targetId,
-                    signal: { candidate: event.candidate }
+                    signal: { candidate }
                 }));
             }
         };
 
-        // Nếu là bên khởi tạo -> Tạo Offer
-        if (isInitiator) {
-            pc.createOffer().then(offer => {
-                return pc.setLocalDescription(offer);
-            }).then(() => {
+        // Tự động phục hồi nếu kết nối WebRTC bị rớt
+        pc.oniceconnectionstatechange = () => {
+            if (pc.iceConnectionState === 'failed') {
+                pc.restartIce();
+            }
+        };
+
+        return peer;
+    }
+
+    async negotiatePeer(peer) {
+        const pc = peer.pc;
+        if (peer.makingOffer) return;
+        if (pc.signalingState !== 'stable') {
+            peer.pendingNegotiation = true;
+            return;
+        }
+        try {
+            peer.makingOffer = true;
+            peer.pendingNegotiation = false;
+            const offer = await pc.createOffer();
+            if (pc.signalingState !== 'stable') {
+                peer.pendingNegotiation = true;
+                return;
+            }
+            await pc.setLocalDescription(offer);
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
                 this.ws.send(JSON.stringify({
                     action: 'webrtc_signal',
-                    target_id: targetId,
-                    signal: { sdp: pc.localDescription }
+                    target_id: peer.id,
+                    signal: { description: pc.localDescription }
                 }));
-            }).catch(console.error);
+            }
+        } catch (err) {
+            console.error("Negotiation error:", err);
+        } finally {
+            peer.makingOffer = false;
         }
-
-        return pc;
     }
 
     async handleWebRTCSignal(fromId, signal) {
-        let pc = this.peerConnections[fromId];
-        if (!pc) {
-            pc = this.createPeerConnection(fromId, false);
+        let peer = this.peerConnections[fromId];
+        if (!peer) {
+            peer = this.createPeerConnection(fromId);
         }
+        const pc = peer.pc;
 
-        if (signal.sdp) {
-            await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
-            if (signal.sdp.type === 'offer') {
-                if (this.localStream) {
-                    this.localStream.getAudioTracks().forEach(track => {
-                        pc.addTrack(track, this.localStream);
-                    });
+        try {
+            const description = signal.description || signal.sdp;
+            if (description) {
+                const readyForOffer =
+                    !peer.makingOffer &&
+                    (pc.signalingState === 'stable' || peer.isSettingRemoteAnswerPending);
+                const offerCollision = description.type === 'offer' && !readyForOffer;
+
+                peer.ignoreOffer = !peer.polite && offerCollision;
+                if (peer.ignoreOffer) return;
+
+                peer.isSettingRemoteAnswerPending = description.type === 'answer';
+                await pc.setRemoteDescription(new RTCSessionDescription(description));
+                peer.isSettingRemoteAnswerPending = false;
+
+                // Xử lý các ICE candidate đã đến trước đó
+                while (peer.iceQueue.length > 0) {
+                    const cand = peer.iceQueue.shift();
+                    await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
                 }
-                const answer = await pc.createAnswer();
-                await pc.setLocalDescription(answer);
-                this.ws.send(JSON.stringify({
-                    action: 'webrtc_signal',
-                    target_id: fromId,
-                    signal: { sdp: pc.localDescription }
-                }));
+
+                if (description.type === 'offer') {
+                    // Đảm bảo nếu mình đang bật mic thì gắn track trước khi trả lời Answer
+                    if (this.isMicOn && this.localStream && !peer.audioSender) {
+                        const track = this.localStream.getAudioTracks()[0];
+                        if (track) peer.audioSender = pc.addTrack(track, this.localStream);
+                    }
+                    const answer = await pc.createAnswer();
+                    await pc.setLocalDescription(answer);
+                    this.ws.send(JSON.stringify({
+                        action: 'webrtc_signal',
+                        target_id: fromId,
+                        signal: { description: pc.localDescription }
+                    }));
+                }
+            } else if (signal.candidate) {
+                if (pc.remoteDescription && pc.remoteDescription.type) {
+                    await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+                } else {
+                    peer.iceQueue.push(signal.candidate);
+                }
             }
-        } else if (signal.candidate) {
-            try {
-                await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
-            } catch (e) {
-                console.error("Lỗi addIceCandidate:", e);
+        } catch (err) {
+            if (!peer.ignoreOffer) {
+                console.error("WebRTC signal error:", err);
             }
         }
     }
 
     removePeerConnection(peerId) {
+        this.stopVoiceActivity(peerId);
         if (this.peerConnections[peerId]) {
-            this.peerConnections[peerId].close();
+            this.peerConnections[peerId].pc.close();
             delete this.peerConnections[peerId];
         }
         const audioEl = document.getElementById(`audio-peer-${peerId}`);
         if (audioEl) audioEl.remove();
     }
 
-    // ================= Text Chat Logic =================
+    // ================= Voice Activity Detection (Sóng âm khi nói) =================
+    setupVoiceActivity(peerId, stream) {
+        if (!peerId || !stream || stream.getAudioTracks().length === 0) return;
+        this.stopVoiceActivity(peerId);
+
+        const ctx = this.ensureVadContext();
+        if (!ctx) return;
+
+        try {
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.4;
+            source.connect(analyser);
+
+            const dataArray = new Uint8Array(analyser.frequencyBinCount);
+            const interval = setInterval(() => {
+                if (!this.gameState || !this.gameState.players) return;
+
+                const playerObj = this.gameState.players.find(p => p.id === peerId);
+                const isSelf = peerId === this.myId;
+                const micActive = isSelf ? this.isMicOn : (playerObj && playerObj.mic_on);
+                const speakerMuted = !isSelf && !this.isSpeakerOn;
+
+                let isSpeaking = false;
+                if (micActive && !speakerMuted) {
+                    analyser.getByteFrequencyData(dataArray);
+                    let sum = 0;
+                    for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+                    const avg = sum / dataArray.length;
+                    isSpeaking = avg > 10;
+                }
+
+                if (this.speakingPeers[peerId] !== isSpeaking) {
+                    this.speakingPeers[peerId] = isSpeaking;
+                    this.updateSpeakingIndicator(peerId, isSpeaking);
+                }
+            }, 100);
+
+            this.vadTrackers[peerId] = { interval, source, analyser };
+        } catch (e) {
+            console.warn("VAD init skipped:", e);
+        }
+    }
+
+    stopVoiceActivity(peerId) {
+        if (this.vadTrackers[peerId]) {
+            clearInterval(this.vadTrackers[peerId].interval);
+            try {
+                this.vadTrackers[peerId].source.disconnect();
+            } catch (e) {}
+            delete this.vadTrackers[peerId];
+        }
+        this.speakingPeers[peerId] = false;
+        this.updateSpeakingIndicator(peerId, false);
+    }
+
+    updateSpeakingIndicator(peerId, isSpeaking) {
+        if (!this.gameState || !this.gameState.players) return;
+        const p = this.gameState.players.find(pl => pl.id === peerId);
+        if (!p) return;
+
+        const slotIdx = this.playerIndexToSlot(p.idx);
+        if (slotIdx === null) return;
+        const hud = document.querySelector(`#slot-${slotIdx} .player-hud`);
+        if (hud) {
+            hud.classList.toggle('is-speaking', isSpeaking);
+        }
+    }
+
+    // ================= Text Chat & Bong bóng trên đầu người chơi =================
     sendChatMessage(customText = null) {
         const text = customText || this.inputChatText.value.trim();
-        if (!text) return;
+        if (!text || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
         this.ws.send(JSON.stringify({
             action: 'chat_message',
@@ -423,18 +761,53 @@ class UnoMultiplayerApp {
         if (!customText) this.inputChatText.value = '';
     }
 
-    appendChatMessage(sender, text) {
-        const isMine = sender === this.playerName;
+    appendChatMessage(senderId, sender, text) {
+        const isMine = (senderId && senderId === this.myId) || sender === this.playerName;
         const msgDiv = document.createElement('div');
         msgDiv.className = `chat-msg ${isMine ? 'mine' : ''}`;
-        msgDiv.innerHTML = `<span class="sender-name">${sender}:</span> ${text}`;
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'sender-name';
+        nameSpan.textContent = `${sender}:`;
+
+        const textNode = document.createTextNode(` ${text}`);
+        msgDiv.appendChild(nameSpan);
+        msgDiv.appendChild(textNode);
+
         this.chatMessagesBox.appendChild(msgDiv);
         this.chatMessagesBox.scrollTop = this.chatMessagesBox.scrollHeight;
 
-        // Nếu hộp chat đang đóng, hiện chấm đỏ thông báo
         if (!this.chatFloatingPanel.classList.contains('open') && !isMine) {
             this.chatBadgeDot.style.display = 'block';
         }
+    }
+
+    showPlayerChatBubble(senderId, senderName, text) {
+        if (!this.gameState || !this.gameState.players) return;
+
+        let player = this.gameState.players.find(p => p.id === senderId);
+        if (!player) {
+            player = this.gameState.players.find(p => p.name === senderName);
+        }
+        if (!player) return;
+
+        const slotIdx = this.playerIndexToSlot(player.idx);
+        if (slotIdx === null) return;
+
+        const bubbleEl = document.getElementById(`chat-bubble-${slotIdx}`);
+        if (!bubbleEl) return;
+
+        bubbleEl.textContent = text;
+        bubbleEl.classList.remove('show');
+        void bubbleEl.offsetWidth; // trigger reflow để chạy lại animation tin nhắn mới nhất
+        bubbleEl.classList.add('show');
+
+        if (this.chatBubbleTimers[slotIdx]) {
+            clearTimeout(this.chatBubbleTimers[slotIdx]);
+        }
+        this.chatBubbleTimers[slotIdx] = setTimeout(() => {
+            bubbleEl.classList.remove('show');
+        }, 5000);
     }
 
     // ================= UNO Gameplay =================
@@ -483,6 +856,10 @@ class UnoMultiplayerApp {
         this.ws.send(JSON.stringify({ action: 'start_game' }));
     }
 
+    restartGame() {
+        this.ws.send(JSON.stringify({ action: 'restart_game' }));
+    }
+
     sendDraw() {
         if (!this.isMyTurn() || this.gameState.has_drawn) return;
         this.sfx.drawCard();
@@ -516,6 +893,9 @@ class UnoMultiplayerApp {
         this.lblRoomCode.textContent = state.room_code;
         this.waitRoomCode.textContent = state.room_code;
 
+        // Tự động đồng bộ kết nối Voice với mọi người trong phòng (kể cả từ lúc ở phòng chờ)
+        this.syncVoicePeers(state.players);
+
         if (!state.game_started) {
             this.lobbyModal.classList.remove('show');
             this.waitingModal.classList.add('show');
@@ -527,17 +907,24 @@ class UnoMultiplayerApp {
         this.waitingModal.classList.remove('show');
 
         if (state.winner) {
-            this.sfx.victory();
+            if (this.lastWinnerShown !== state.winner) {
+                this.lastWinnerShown = state.winner;
+                this.sfx.victory();
+            }
             const title = document.getElementById('gameover-title');
             const desc = document.getElementById('gameover-desc');
             if (state.winner === this.playerName) {
                 title.textContent = "🏆 BẠN ĐÃ CHIẾN THẮNG!";
-                desc.textContent = "Xin chúc mừng, bạn đã đánh bại cả 3 người bạn của mình!";
+                desc.textContent = "Xin chúc mừng, bạn đã đánh bại bạn bè của mình!";
             } else {
                 title.textContent = `🎉 ${state.winner} ĐÃ CHIẾN THẮNG!`;
                 desc.textContent = "Đối thủ đã hết bài trước. Hãy phục thù ở ván sau!";
             }
+            this.btnRematch.style.display = this.myIndex === 0 ? 'inline-block' : 'none';
             this.gameoverModal.classList.add('show');
+        } else {
+            this.lastWinnerShown = null;
+            this.gameoverModal.classList.remove('show');
         }
 
         this.renderGameBoard();
@@ -554,10 +941,13 @@ class UnoMultiplayerApp {
             if (i < players.length) {
                 const p = players[i];
                 card.classList.add('filled');
+                const micBadge = p.mic_on
+                    ? '<span style="color:#10b981;font-size:11px;margin-left:4px;"><i class="fa-solid fa-microphone"></i></span>'
+                    : '';
                 card.innerHTML = `
                     <img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${p.avatar}" alt="Avatar">
                     <div>
-                        <div class="waiting-slot-name">${p.name} ${i === this.myIndex ? '(Bạn)' : ''}</div>
+                        <div class="waiting-slot-name">${p.name} ${i === this.myIndex ? '(Bạn)' : ''} ${micBadge}</div>
                         ${i === 0 ? '<div class="waiting-slot-host">Chủ phòng 👑</div>' : ''}
                     </div>
                 `;
@@ -664,6 +1054,13 @@ class UnoMultiplayerApp {
         return (this.myIndex + slotIdx) % total;
     }
 
+    playerIndexToSlot(pIdx) {
+        if (!this.gameState || !this.gameState.players) return null;
+        const total = this.gameState.players.length;
+        if (pIdx === null || pIdx === undefined || total === 0) return null;
+        return (pIdx - this.myIndex + total) % total;
+    }
+
     renderPlayerSlot(slotIdx, p) {
         const slotEl = document.getElementById(`slot-${slotIdx}`);
         const nameEl = document.getElementById(`name-${slotIdx}`);
@@ -673,6 +1070,7 @@ class UnoMultiplayerApp {
         const catchBtn = document.getElementById(`catch-btn-${slotIdx}`);
         const handEl = document.getElementById(`hand-${slotIdx}`);
         const micStatus = document.getElementById(`mic-status-${slotIdx}`);
+        const hudEl = slotEl ? slotEl.querySelector('.player-hud') : null;
 
         if (!p) {
             if (nameEl) nameEl.textContent = 'Trống';
@@ -681,6 +1079,7 @@ class UnoMultiplayerApp {
             if (unoBubble) unoBubble.style.display = 'none';
             if (catchBtn) catchBtn.style.display = 'none';
             if (micStatus) micStatus.style.display = 'none';
+            if (hudEl) hudEl.classList.remove('is-speaking');
             slotEl.classList.remove('active-turn');
             return;
         }
@@ -689,16 +1088,20 @@ class UnoMultiplayerApp {
         if (countEl) countEl.textContent = p.card_count;
         if (avatarEl) avatarEl.src = `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.avatar}`;
 
-        // Cập nhật biểu tượng mic của từng người
+        const micActive = slotIdx === 0 ? this.isMicOn : p.mic_on;
         if (micStatus) {
             micStatus.style.display = 'flex';
-            if (p.mic_on) {
+            if (micActive) {
                 micStatus.className = 'mic-status-tag active';
                 micStatus.innerHTML = '<i class="fa-solid fa-microphone"></i>';
             } else {
                 micStatus.className = 'mic-status-tag';
                 micStatus.innerHTML = '<i class="fa-solid fa-microphone-slash"></i>';
             }
+        }
+
+        if (hudEl) {
+            hudEl.classList.toggle('is-speaking', Boolean(micActive && this.speakingPeers[p.id]));
         }
 
         if (this.gameState.current_turn === p.idx) {

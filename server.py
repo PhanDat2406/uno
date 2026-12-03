@@ -54,8 +54,9 @@ class GameRoom:
         self.winner = None
 
     def add_player(self, ws, name, avatar, player_id):
-        if len(self.players) >= 4 or self.game_started:
+        if len(self.players) >= 4:
             return False
+        is_waiting = self.game_started
         self.players.append({
             'ws': ws,
             'id': player_id,
@@ -63,13 +64,51 @@ class GameRoom:
             'avatar': avatar or f"seed{len(self.players) + 1}",
             'hand': [],
             'called_uno': False,
-            'mic_on': False
+            'mic_on': False,
+            'waiting_next_round': is_waiting
         })
         return True
 
+    def active_indices(self):
+        return [i for i, p in enumerate(self.players) if not p.get('waiting_next_round')]
+
+    def get_next_active_index(self, steps=1):
+        active = self.active_indices()
+        if not active:
+            return 0
+        if self.current_turn in active:
+            pos = active.index(self.current_turn)
+            new_pos = (pos + self.direction * steps) % len(active)
+            return active[new_pos]
+        return active[0]
+
+    def advance_turn(self, steps=1):
+        self.current_turn = self.get_next_active_index(steps)
+
     def remove_player(self, ws):
-        self.players = [p for p in self.players if p['ws'] != ws]
-        return len(self.players) == 0
+        removed_idx = next((i for i, p in enumerate(self.players) if p['ws'] == ws), None)
+        if removed_idx is None:
+            return len(self.players) == 0
+
+        was_active = not self.players[removed_idx].get('waiting_next_round')
+        self.players.pop(removed_idx)
+        if len(self.players) == 0:
+            return True
+
+        if self.game_started and not self.winner:
+            if removed_idx < self.current_turn:
+                self.current_turn -= 1
+            active = self.active_indices()
+            if len(active) == 1:
+                # Chỉ còn 1 người đang chơi -> kết thúc ván để mọi người (kể cả người chờ) bắt đầu ván mới
+                self.winner = self.players[active[0]]['name']
+            elif len(active) == 0:
+                self.game_started = False
+            elif was_active and self.current_turn not in active:
+                # Chuyển sang người active kế tiếp hợp lệ
+                next_candidates = [i for i in active if i >= self.current_turn]
+                self.current_turn = next_candidates[0] if next_candidates else active[0]
+        return False
 
     def start_game(self):
         if len(self.players) < 2:
@@ -83,6 +122,7 @@ class GameRoom:
         self.winner = None
 
         for p in self.players:
+            p['waiting_next_round'] = False
             p['hand'] = [self.draw_card() for _ in range(7)]
             p['called_uno'] = False
 
@@ -128,14 +168,22 @@ class GameRoom:
                 'card_count': len(p['hand']),
                 'called_uno': p['called_uno'],
                 'mic_on': p.get('mic_on', False),
+                'waiting_next_round': p.get('waiting_next_round', False),
                 'hand': p['hand'] if i == player_idx else None
             })
+
+        am_i_waiting = (
+            self.players[player_idx].get('waiting_next_round', False)
+            if player_idx < len(self.players)
+            else False
+        )
 
         return {
             'type': 'game_state',
             'room_code': self.room_code,
             'my_index': player_idx,
             'my_id': self.players[player_idx]['id'] if player_idx < len(self.players) else None,
+            'am_i_waiting': am_i_waiting,
             'game_started': self.game_started,
             'players': players_data,
             'current_turn': self.current_turn,
@@ -188,12 +236,17 @@ async def websocket_handler(request):
                         room = rooms[code]
                         if len(room.players) >= 4:
                             await ws.send_str(json.dumps({'type': 'error', 'msg': 'Phòng đã đủ 4 người chơi!'}))
-                        elif room.game_started:
-                            await ws.send_str(json.dumps({'type': 'error', 'msg': 'Ván đấu trong phòng đã bắt đầu!'}))
                         else:
                             current_room = room
+                            was_started = room.game_started
                             current_room.add_player(ws, data.get('name'), data.get('avatar'), player_id)
                             await broadcast_room(current_room)
+                            if was_started:
+                                joined_name = data.get('name') or f"Người chơi {len(room.players)}"
+                                await broadcast_room(current_room, {
+                                    'type': 'banner',
+                                    'msg': f"👋 {joined_name} đã vào phòng (chờ ván sau để chơi)!"
+                                })
                     else:
                         await ws.send_str(json.dumps({'type': 'error', 'msg': 'Mã phòng không tồn tại!'}))
 
@@ -251,7 +304,7 @@ async def websocket_handler(request):
                                     step = 2
                                 elif card['value'] == 'draw2':
                                     step = 2
-                                    nxt = (current_room.current_turn + current_room.direction) % len(current_room.players)
+                                    nxt = current_room.get_next_active_index(1)
                                     for _ in range(2):
                                         c_draw = current_room.draw_card()
                                         if c_draw:
@@ -259,15 +312,14 @@ async def websocket_handler(request):
                                     current_room.players[nxt]['called_uno'] = False
                                 elif card['value'] == 'draw4':
                                     step = 2
-                                    nxt = (current_room.current_turn + current_room.direction) % len(current_room.players)
+                                    nxt = current_room.get_next_active_index(1)
                                     for _ in range(4):
                                         c_draw = current_room.draw_card()
                                         if c_draw:
                                             current_room.players[nxt]['hand'].append(c_draw)
                                     current_room.players[nxt]['called_uno'] = False
 
-                                total_p = len(current_room.players)
-                                current_room.current_turn = (current_room.current_turn + current_room.direction * step) % total_p
+                                current_room.advance_turn(step)
                                 await broadcast_room(current_room)
 
                 elif action == 'draw_card':
@@ -285,8 +337,7 @@ async def websocket_handler(request):
                     if current_room and current_room.game_started and not current_room.winner:
                         p_idx = next((i for i, p in enumerate(current_room.players) if p['ws'] == ws), None)
                         if p_idx == current_room.current_turn and current_room.has_drawn_this_turn:
-                            total_p = len(current_room.players)
-                            current_room.current_turn = (current_room.current_turn + current_room.direction) % total_p
+                            current_room.advance_turn(1)
                             current_room.has_drawn_this_turn = False
                             await broadcast_room(current_room)
 
@@ -295,7 +346,7 @@ async def websocket_handler(request):
                         p_idx = next((i for i, p in enumerate(current_room.players) if p['ws'] == ws), None)
                         if p_idx is not None:
                             p = current_room.players[p_idx]
-                            if len(p['hand']) <= 2 and not p['called_uno']:
+                            if not p.get('waiting_next_round') and len(p['hand']) <= 2 and not p['called_uno']:
                                 p['called_uno'] = True
                                 await broadcast_room(current_room, {'type': 'uno_shout', 'name': p['name']})
                                 await broadcast_room(current_room)

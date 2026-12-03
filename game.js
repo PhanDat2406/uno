@@ -174,6 +174,7 @@ class UnoMultiplayerApp {
         this.btnPass = document.getElementById('btn-pass');
         this.btnShoutUno = document.getElementById('btn-shout-uno');
         this.humanHand = document.getElementById('hand-0');
+        this.spectatorWaitBox = document.getElementById('spectator-wait-box');
 
         // Modals
         this.colorWheelModal = document.getElementById('color-wheel-modal');
@@ -1015,18 +1016,25 @@ class UnoMultiplayerApp {
         });
 
         this.humanHand.innerHTML = '';
-        if (myP && myP.hand) {
-            myP.hand.forEach(card => {
-                const playable = this.isMyTurn() && this.isCardPlayable(card);
-                const cardEl = this.createCardElement(card, true, playable);
-                if (playable) {
-                    cardEl.addEventListener('click', () => this.handleCardClick(card));
-                }
-                this.humanHand.appendChild(cardEl);
-            });
+        if (state.am_i_waiting) {
+            this.humanHand.style.display = 'none';
+            if (this.spectatorWaitBox) this.spectatorWaitBox.style.display = 'flex';
+        } else {
+            this.humanHand.style.display = 'flex';
+            if (this.spectatorWaitBox) this.spectatorWaitBox.style.display = 'none';
+            if (myP && myP.hand) {
+                myP.hand.forEach(card => {
+                    const playable = this.isMyTurn() && this.isCardPlayable(card);
+                    const cardEl = this.createCardElement(card, true, playable);
+                    if (playable) {
+                        cardEl.addEventListener('click', () => this.handleCardClick(card));
+                    }
+                    this.humanHand.appendChild(cardEl);
+                });
+            }
         }
 
-        if (this.isMyTurn() && !state.winner) {
+        if (this.isMyTurn() && !state.winner && !state.am_i_waiting) {
             this.btnDraw.disabled = state.has_drawn;
             this.btnPass.disabled = !state.has_drawn;
 
@@ -1085,7 +1093,9 @@ class UnoMultiplayerApp {
         }
 
         if (nameEl) nameEl.textContent = slotIdx === 0 ? `${p.name} (Bạn)` : p.name;
-        if (countEl) countEl.textContent = p.card_count;
+        if (countEl) {
+            countEl.textContent = p.waiting_next_round ? 'Chờ ván sau' : p.card_count;
+        }
         if (avatarEl) avatarEl.src = `https://api.dicebear.com/7.x/avataaars/svg?seed=${p.avatar}`;
 
         const micActive = slotIdx === 0 ? this.isMicOn : p.mic_on;

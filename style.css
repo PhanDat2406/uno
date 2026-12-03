@@ -701,6 +701,14 @@ body {
     overflow-y: hidden; padding: 28px 20px 6px 20px; width: 100%;
 }
 .human-hand { display: flex; justify-content: center; align-items: flex-end; min-height: 118px; }
+.spectator-wait-box {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(15, 23, 42, 0.88); border: 2px dashed #38bdf8;
+    color: #e0f2fe; padding: 14px 20px; border-radius: 16px;
+    font-size: 13px; font-weight: 700; text-align: center; max-width: 560px;
+    margin: 12px auto; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.spectator-wait-box i { color: #fbbf24; font-size: 18px; flex-shrink: 0; }
 .human-hand .uno-card {
     margin-left: -24px; cursor: pointer; transition: transform 0.25s, box-shadow 0.2s, filter 0.2s;
 }
